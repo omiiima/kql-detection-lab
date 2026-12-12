@@ -1,0 +1,7 @@
+.create-merge table SigninLogs (TimeGenerated:datetime, UserPrincipalName:string,
+IPAddress:string, LocationDetails:dynamic, ResultType:string,
+ResultDescription:string, AppDisplayName:string, ClientAppUsed:string,
+UserAgent:string)
+
+.create-merge table AuditLogs (TimeGenerated:datetime, OperationName:string,
+Category:string, Result:string, InitiatedBy:dynamic, TargetResources:dynamic)

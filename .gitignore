@@ -1,0 +1,6 @@
+.vscode/
+Brief_detection_KQL.md
+.env
+.venv/
+.pytest_cache/
+__pycache__
