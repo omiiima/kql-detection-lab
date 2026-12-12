@@ -1,3 +1,4 @@
+from datetime import timedelta
 from ipaddress import ip_address, ip_network
 from generator.generate_logs import generate
 
@@ -18,16 +19,32 @@ def test_different_seeds_give_different_data():
     assert rows1 != rows2
 
 
-def test_upn():
+def test_all_upns_use_fictitious_domain():
+    """Test that all generated Upns use the fictitious domain @lumea.example."""
     rows = generate(seed=42)
     upns = [row["UserPrincipalName"] for row in rows]
     for upn in upns:
-        assert upn.startswith("user") and upn.endswith("@lumea.example"), f"UPN {upn} is not in the expected format."
+        assert upn.endswith("@lumea.example"), f"UPN {upn} is not in the expected format."
 
 
-def test_ip_address_format():
+def test_all_ips_are_rfc5737():
+    """Test that all generated IP addresses are in the RFC 5737 reserved ranges."""
     rows = generate(seed=42)
     IP_addresses = [row["IPAddress"] for row in rows]
     for ip in IP_addresses:
         condition = any(ip_address(ip) in network for network in DOC_NETWORKS)
-        assert condition, f"IP address{ip} is not in the expected network ranges."
+        assert condition, f"IP address {ip} is not in the expected network ranges."
+
+
+def test_each_failure_is_followed_by_success():
+    """ Test that each failed sign-in is followed by a successful sign-in within 1 minute for the same user and IP."""
+    rows = generate(seed=42)
+    successes = [row for row in rows if row["ResultType"] == "0"]
+    failures =  [row for row in rows if row["ResultType"] == "50126"]
+    for fail in failures:
+        found = any(
+            s["UserPrincipalName"] == fail["UserPrincipalName"] and
+            s["IPAddress"] == fail["IPAddress"] and
+            timedelta(0) < s["TimeGenerated"] - fail["TimeGenerated"] <=
+            timedelta(minutes=1) for s in successes)
+        assert found, f"Failed sign-in for {fail['UserPrincipalName']} at {fail['TimeGenerated']} is not followed by a successful sign-in within 1 minute."

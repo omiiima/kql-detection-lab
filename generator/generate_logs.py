@@ -13,11 +13,16 @@ PARIS = {"countryOrRegion": "FR", "city": "Paris",
          "geoCoordinates": {"latitude": 48.85, "longitude": 2.35}}
 
 SIGNIN_COLUMNS = ["TimeGenerated", "UserPrincipalName", "IPAddress",
-                        "LocationDetails", "ResultType", "ResultDescription",
-                        "AppDisplayName", "ClientAppUsed", "UserAgent"]
+                    "LocationDetails", "ResultType", "ResultDescription",
+                    "AppDisplayName", "ClientAppUsed", "UserAgent"]
 
+APPS = ["Office 365 Exchange Online", 
+        "Microsoft Teams", 
+        "Office 365 SharePoint Online", 
+        "Microsoft Office", 
+        "My Apps"]
 
-def signin(t, upn, ip, loc, code="0"):
+def signin(t, upn, ip, loc, code="0", app="Office 365 Exchange Online", result_description=""):
     """Return one sign-in event as a dict."""
     return {
         "TimeGenerated": t,
@@ -25,8 +30,8 @@ def signin(t, upn, ip, loc, code="0"):
         "IPAddress": ip,
         "LocationDetails": loc,
         "ResultType": code,
-        "ResultDescription": "",
-        "AppDisplayName": "Office 365 Exchange Online",
+        "ResultDescription": result_description,
+        "AppDisplayName": app,
         "ClientAppUsed": "Browser",
         "UserAgent": "Mozilla/5.0"
     }
@@ -43,7 +48,11 @@ def normal_signins(rng):
             for _ in range(rng.randint(2, 5)):
                 seconds = rng.randint(8 * 3600, 19 * 3600)
                 t = d + timedelta(seconds=seconds)
-                rows.append(signin(t, upn, ip, PARIS))
+                app = rng.choice(APPS)
+                if rng.random() < 0.03:
+                    delay = rng.randint(5, 60)
+                    rows.append(signin(t- timedelta(seconds=delay), upn, ip, PARIS, code='50126', result_description="Invalid username or password or Invalid on-premise username or password", app=app))
+                rows.append(signin(t, upn, ip, PARIS, app=app))
     return rows
 
 def generate(seed=42):
