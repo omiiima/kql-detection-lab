@@ -1,6 +1,6 @@
 from datetime import timedelta
 from ipaddress import ip_address, ip_network
-from generator.generate_logs import generate
+from generator.generate_logs import APPS_CLIENTS, BROWSER, generate
 
 DOC_NETWORKS = [ip_network("192.0.2.0/24"), ip_network("198.51.100.0/24"), ip_network("203.0.113.0/24")]
 
@@ -48,3 +48,28 @@ def test_each_failure_is_followed_by_success():
             timedelta(0) < s["TimeGenerated"] - fail["TimeGenerated"] <=
             timedelta(minutes=1) for s in successes)
         assert found, f"Failed sign-in for {fail['UserPrincipalName']} at {fail['TimeGenerated']} is not followed by a successful sign-in within 1 minute."
+
+
+def test_valid_app_client():
+    """Test that each generated sign-in has a valid app and client combination."""
+    rows = generate(seed=42)
+    for row in rows:
+        app = row["AppDisplayName"]
+        client = row["ClientAppUsed"]
+        assert app in APPS_CLIENTS, f"App {app} is not in the expected list of apps."
+        assert client in APPS_CLIENTS[app], f"Client {client} is not valid for app {app}."
+
+
+def test_one_browser_user_agent_per_user():
+    """Test that each user uses only one browser user agent throughout the generated logs."""
+    rows = generate(seed=42)
+    user_agents = {}
+    for row in rows:
+        upn = row["UserPrincipalName"]
+        ua = row["UserAgent"]
+        if row["ClientAppUsed"] != BROWSER:
+            continue
+        if upn not in user_agents:
+            user_agents[upn] = ua
+        else:
+            assert user_agents[upn] == ua, f"User {upn} has multiple user agents: {user_agents[upn]} and {ua}."

@@ -16,13 +16,29 @@ SIGNIN_COLUMNS = ["TimeGenerated", "UserPrincipalName", "IPAddress",
                     "LocationDetails", "ResultType", "ResultDescription",
                     "AppDisplayName", "ClientAppUsed", "UserAgent"]
 
-APPS = ["Office 365 Exchange Online", 
-        "Microsoft Teams", 
-        "Office 365 SharePoint Online", 
-        "Microsoft Office", 
-        "My Apps"]
+BROWSER = "Browser"
+DESKTOP = "Mobile Apps and Desktop clients"
 
-def signin(t, upn, ip, loc, code="0", app="Office 365 Exchange Online", result_description=""):
+APPS_CLIENTS = {"Office 365 Exchange Online": [BROWSER, DESKTOP], 
+        "Microsoft Teams": [BROWSER, DESKTOP],
+        "Office 365 SharePoint Online": [BROWSER, DESKTOP],
+        "Microsoft Office": [BROWSER, DESKTOP],
+        "My Apps": [BROWSER],
+        }
+
+BROWSER_UAS = [
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0",
+]
+
+DESKTOP_UA = "Microsoft Office/16.0"
+
+ERR_50126 = ("Invalid username or password or Invalid on-premise "
+             "username or password")
+
+
+def signin(t, upn, ip, loc, code="0", app="Office 365 Exchange Online",
+           result_description="", client=BROWSER, user_agent=BROWSER_UAS[0]):
     """Return one sign-in event as a dict."""
     return {
         "TimeGenerated": t,
@@ -32,13 +48,16 @@ def signin(t, upn, ip, loc, code="0", app="Office 365 Exchange Online", result_d
         "ResultType": code,
         "ResultDescription": result_description,
         "AppDisplayName": app,
-        "ClientAppUsed": "Browser",
-        "UserAgent": "Mozilla/5.0"
+        "ClientAppUsed": client,
+        "UserAgent": user_agent,
     }
 
+
 def normal_signins(rng):
-    """Normal traffic: weekdays, 8am-7pm, one stable IP per employee."""
+    """Normal traffic: weekdays, 8am-7pm, one stable IP and browser per employee."""
     rows = []
+    # Each employee keeps the same browser for the whole period.
+    user_browser = {upn: rng.choice(BROWSER_UAS) for upn in USERS}
     for day in range(DAYS):
         d = START + timedelta(days=day)
         if d.weekday() >= 5:
@@ -48,11 +67,18 @@ def normal_signins(rng):
             for _ in range(rng.randint(2, 5)):
                 seconds = rng.randint(8 * 3600, 19 * 3600)
                 t = d + timedelta(seconds=seconds)
-                app = rng.choice(APPS)
+                app = rng.choice(list(APPS_CLIENTS))
+                client = rng.choice(APPS_CLIENTS[app])
+                ua = user_browser[upn] if client == BROWSER else DESKTOP_UA
                 if rng.random() < 0.03:
+                    # A typo: one failure a few seconds before the success.
                     delay = rng.randint(5, 60)
-                    rows.append(signin(t- timedelta(seconds=delay), upn, ip, PARIS, code='50126', result_description="Invalid username or password or Invalid on-premise username or password", app=app))
-                rows.append(signin(t, upn, ip, PARIS, app=app))
+                    rows.append(signin(t - timedelta(seconds=delay), upn, ip,
+                                       PARIS, code="50126", app=app,
+                                       result_description=ERR_50126,
+                                       client=client, user_agent=ua))
+                rows.append(signin(t, upn, ip, PARIS, app=app,
+                                   client=client, user_agent=ua))
     return rows
 
 def generate(seed=42):
