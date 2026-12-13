@@ -1,5 +1,6 @@
 from datetime import timedelta
 from ipaddress import ip_address, ip_network
+from math import asin, cos, radians, sin, sqrt
 import random
 from generator.generate_logs import APPS_CLIENTS, BROWSER, generate, normal_signins
 
@@ -11,6 +12,14 @@ def floor_15min(dt):
     return dt - timedelta(minutes=dt.minute % 15, seconds=dt.second, microseconds=dt.microsecond)
         
 
+def distance_km(loc1, loc2):
+    """Great-circle (haversine) distance between two LocationDetails, in km."""
+    lat1 = radians(loc1["geoCoordinates"]["latitude"])
+    lon1 = radians(loc1["geoCoordinates"]["longitude"])
+    lat2 = radians(loc2["geoCoordinates"]["latitude"])
+    lon2 = radians(loc2["geoCoordinates"]["longitude"])
+    a = sin((lat2 - lat1) / 2) ** 2 + cos(lat1) * cos(lat2) * sin((lon2 - lon1) / 2) ** 2
+    return 2 * 6371 * asin(sqrt(a))
 
 
 def test_reproducibility():
@@ -149,4 +158,63 @@ def test_only_brute_force_reaches_r02_threshold():
                   if n >= 10 and pair in success_pairs}
     assert triggering == {expected}, f"R02 would trigger on {triggering}"
 
-    
+MAX_SPEED_KMH = 900
+
+
+def travel_speeds(successes):
+    """Yield (previous, current, speed in km/h) for each pair of consecutive sign-ins.
+
+    Python mirror of the R03 rule: sort by time, compare each sign-in with the
+    previous one (KQL prev()), speed = distance / elapsed time.
+    """
+    ordered = sorted(successes, key=lambda r: r["TimeGenerated"])
+    for prev, cur in zip(ordered, ordered[1:]):
+        hours = (cur["TimeGenerated"] - prev["TimeGenerated"]).total_seconds() / 3600
+        if hours == 0:
+            continue  # same timestamp: no speed can be computed
+        speed = distance_km(prev["LocationDetails"], cur["LocationDetails"]) / hours
+        yield prev, cur, speed
+
+
+def test_r03_impossible_travel_is_present():
+    """R03: the target user has two consecutive successes faster than 900 km/h."""
+    data = generate(seed=42)
+    upn = data["ground_truth"]["R03"][0]["UserPrincipalName"]
+    successes = [r for r in data["signins"]
+                 if r["UserPrincipalName"] == upn and r["ResultType"] == "0"]
+
+    speeds = [speed for _, _, speed in travel_speeds(successes)]
+    assert any(s > MAX_SPEED_KMH for s in speeds), (
+        f"No impossible travel for {upn}: max speed {max(speeds):.0f} km/h")
+
+
+def test_only_r03_user_exceeds_900kmh():
+    """No user other than the R03 target ever travels faster than 900 km/h."""
+    data = generate(seed=42)
+    expected = data["ground_truth"]["R03"][0]["UserPrincipalName"]
+
+    successes_by_user = {}
+    for row in data["signins"]:
+        if row["ResultType"] == "0":
+            successes_by_user.setdefault(row["UserPrincipalName"], []).append(row)
+
+    triggering = {upn for upn, rows in successes_by_user.items()
+                  if any(speed > MAX_SPEED_KMH for _, _, speed in travel_speeds(rows))}
+    assert triggering == {expected}, f"R03 would trigger on {triggering}"
+
+
+def test_r03_trap_legit_travel_is_present():
+    """Trap: user18 goes Paris -> Lyon at a possible speed (must NOT trigger R03)."""
+    data = generate(seed=42)
+    successes = [r for r in data["signins"]
+                 if r["UserPrincipalName"] == "user18@lumea.example"
+                 and r["ResultType"] == "0"]
+
+    legit_trips = [
+        (prev, cur, speed) for prev, cur, speed in travel_speeds(successes)
+        if prev["LocationDetails"]["city"] == "Paris"
+        and cur["LocationDetails"]["city"] == "Lyon"
+    ]
+    assert legit_trips, "Trap missing: no Paris -> Lyon trip for user18"
+    for _, _, speed in legit_trips:
+        assert 0 < speed < MAX_SPEED_KMH, f"Paris -> Lyon at {speed:.0f} km/h"

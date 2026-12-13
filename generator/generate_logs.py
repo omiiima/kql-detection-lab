@@ -38,6 +38,9 @@ ERR_50126 = ("Invalid username or password or Invalid on-premise "
              "username or password")
 
 
+def user_ip(upn):
+    return f"198.51.100.{USERS.index(upn) +10}"
+
 def signin(t, upn, ip, loc, code="0", app="Office 365 Exchange Online",
            result_description="", client=BROWSER, user_agent=BROWSER_UAS[0]):
     """Return one sign-in event as a dict."""
@@ -64,7 +67,7 @@ def normal_signins(rng):
         if d.weekday() >= 5:
             continue
         for i, upn in enumerate(USERS):
-            ip = f"198.51.100.{i + 10}"
+            ip = user_ip(upn)
             for _ in range(rng.randint(2, 5)):
                 seconds = rng.randint(8 * 3600, 19 * 3600)
                 t = d + timedelta(seconds=seconds)
@@ -87,9 +90,13 @@ def generate(seed=42):
     rng = random.Random(seed)
     rows = normal_signins(rng)
     rows += attack_password_spray()
-    rows += brute_force_attack()
+    rows += attack_brute_force()
+    rows += attack_impossible_travel()
+    rows += trap_legit_travel()
     rows.sort(key = lambda r : r["TimeGenerated"])
-    ground_truth = {"R01": [{"IPAddress": "203.0.113.10"}], "R02": [{"UserPrincipalName": "it.admin@lumea.example", "IPAddress": "203.0.113.20"}]}
+    ground_truth = {"R01": [{"IPAddress": "203.0.113.10"}],
+                    "R02": [{"UserPrincipalName": "it.admin@lumea.example", "IPAddress": "203.0.113.20"}],
+                    "R03": [{"UserPrincipalName": "user12@lumea.example"}]}
     return {"signins": rows, "audits": [], "ground_truth": ground_truth}
 
 def write_csv(path, columns, rows):
@@ -109,7 +116,10 @@ def write_csv(path, columns, rows):
 
 AMSTERDAM = {"countryOrRegion": "NL", "city": "Amsterdam",
              "geoCoordinates": {"latitude": 52.37, "longitude": 4.90}}
-
+SINGAPORE = {"countryOrRegion": "SG", "city": "Singapore",
+             "geoCoordinates": {"latitude": 1.35, "longitude": 103.82}}
+LYON = {"countryOrRegion": "FR", "city": "Lyon",
+        "geoCoordinates": {"latitude": 45.76, "longitude": 4.84}}
 def attack_password_spray():
     """R01: one IP, 12 accounts, one 50126 each, inside one 15-min bin."""
     start = datetime(2026, 12, 3, 10, 2)
@@ -120,7 +130,7 @@ def attack_password_spray():
         rows.append(signin(t, upn, "203.0.113.10", AMSTERDAM, "50126"))
     return rows
 
-def brute_force_attack():
+def attack_brute_force():
     """R02: 15 failed signins on it.admin each 40seconds, followed by a success."""
     start = datetime(2026, 12, 8, 21, 10)
     admin_upn = "it.admin@lumea.example"
@@ -131,6 +141,31 @@ def brute_force_attack():
 
     rows.append(signin(start + timedelta(minutes=11), admin_upn, "203.0.113.20", AMSTERDAM, "0", user_agent=ATTACKER_UA ))
     
+    return rows
+
+def attack_impossible_travel():
+    """R03:  impossible travel attack"""
+    date_1 = datetime(2026, 12, 4, 14, 00)
+    date_2 = datetime(2026, 12, 4, 14, 40)
+
+    user12 = "user12@lumea.example"
+    rows = []
+    rows.append(signin(date_1, user12, user_ip(user12), PARIS, "0"))
+    rows.append(signin(date_2, user12, "203.0.113.30", SINGAPORE, "0"))
+
+    return rows
+
+
+def trap_legit_travel():
+    """P03: Legit travel trap"""
+    date_1 = datetime(2026, 12, 5, 9, 00)
+    date_2 = datetime(2026, 12, 5, 12, 00)
+
+    user18 = "user18@lumea.example"
+    rows = []
+    rows.append(signin(date_1, user18, user_ip(user18), PARIS, "0"))
+    rows.append(signin(date_2, user18, "192.0.2.18", LYON, "0"))
+
     return rows
 
 

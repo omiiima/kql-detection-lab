@@ -9,5 +9,10 @@
       "UserPrincipalName": "it.admin@lumea.example",
       "IPAddress": "203.0.113.20"
     }
+  ],
+  "R03": [
+    {
+      "UserPrincipalName": "user12@lumea.example"
+    }
   ]
 }
