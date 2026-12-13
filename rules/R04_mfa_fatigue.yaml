@@ -25,7 +25,7 @@ query: |
     MFA_Fails 
     | join kind=inner MFA_Successes on UserPrincipalName, IPAddress
     | where TimeOfSuccess between (LastFail .. LastFail + 30m )
-    | project UserPrincipalName, IPAddress
+    | distinct UserPrincipalName, IPAddress
 
 
 entityMappings:

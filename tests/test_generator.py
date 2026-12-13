@@ -269,7 +269,7 @@ def test_r04_trap_single_mfa_denial_is_present():
 # R05: the rule's list of privileged roles (mirror of the KQL rule).
 # Helpdesk Administrator is deliberately NOT in it.
 PRIVILEGED_ROLES = {"Global Administrator", "Privileged Role Administrator",
-                    "Security Administrator", "Privileged Authentication Administrator"}
+                    "Security Administrator"}
 
 
 def role_additions(audits):

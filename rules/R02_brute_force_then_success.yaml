@@ -19,14 +19,14 @@ query: |
   let Fails = SigninLogs
   | where ResultType == "50126"
   | summarize Echecs = count(), MaxTime = max(TimeGenerated) by UserPrincipalName, IPAddress
-  |where Echecs >= 10;
+  | where Echecs >= 10;
   let Successes = SigninLogs
   | where ResultType == "0"
   | project UserPrincipalName, IPAddress, TimeOfSuccess = TimeGenerated;
   Fails
   | join kind=inner Successes on UserPrincipalName, IPAddress
   | where TimeOfSuccess between (MaxTime .. MaxTime + 30m )
-  | project UserPrincipalName, IPAddress
+  | distinct UserPrincipalName, IPAddress
 
 entityMappings:
   - entityType: Account
