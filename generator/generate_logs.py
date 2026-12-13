@@ -120,9 +120,12 @@ def attack_password_spray():
 
 
 def main():
-    rows = generate()
-    write_csv(DATA_DIR / "SigninLogs.csv", SIGNIN_COLUMNS, rows["signins"])
-    print(f"{len(rows['signins'])} sign-in events written to {DATA_DIR / 'SigninLogs.csv'}")
+    data = generate()
+    write_csv(DATA_DIR / "SigninLogs.csv", SIGNIN_COLUMNS, data["signins"])
+    with open(DATA_DIR / "ground_truth.json", "w", encoding="utf-8") as f:
+        json.dump(data["ground_truth"], f, indent=2)
+
+    print(f"{len(data['signins'])} sign-in events written to {DATA_DIR / 'SigninLogs.csv'}")
 
 
 if __name__ == "__main__":

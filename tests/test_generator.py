@@ -6,6 +6,13 @@ from generator.generate_logs import APPS_CLIENTS, BROWSER, generate, normal_sign
 DOC_NETWORKS = [ip_network("192.0.2.0/24"), ip_network("198.51.100.0/24"), ip_network("203.0.113.0/24")]
 
 
+def floor_15min(dt):
+    """Return the datetime rounded down to the nearest 15-minute interval."""
+    return dt - timedelta(minutes=dt.minute % 15, seconds=dt.second, microseconds=dt.microsecond)
+        
+
+
+
 def test_reproducibility():
     """Test that the generated logs are reproducible with the same seed."""
     rows1 = generate(seed=42)
@@ -74,3 +81,36 @@ def test_one_browser_user_agent_per_user():
             user_agents[upn] = ua
         else:
             assert user_agents[upn] == ua, f"User {upn} has multiple user agents: {user_agents[upn]} and {ua}."
+
+
+def test_r01_password_spray_is_present():
+    """Test that the password spray attack (R01) is present in the generated logs."""
+    data = generate(seed=42)
+    spray_ip = data["ground_truth"]["R01"][0]["IPAddress"]
+    
+    rows = data["signins"]
+    spray_attempts = [row for row in rows if row["IPAddress"] == spray_ip and row["ResultType"] == "50126"]
+    
+    accounts = set(row["UserPrincipalName"] for row in spray_attempts)
+    assert len(accounts) >= 10, f"Expected at least 10 accounts to be targeted by the password spray attack, but found {len(accounts)}."
+
+
+    bins = {floor_15min(row["TimeGenerated"]) for row in spray_attempts}
+    assert len(bins) == 1, f"Expected all spray attempts to be in the same 15-minute bin, but found {len(bins)} bins."
+
+
+def test_only_spray_ip_reaches_r01_threshold():
+    """No IP other than the R01 spray IP fails on >= 10 accounts in one 15-min bin."""
+    data = generate(seed=42)
+    spray_ip = data["ground_truth"]["R01"][0]["IPAddress"]
+
+    accounts_by_ip_bin = {}
+    for row in data["signins"]:
+        if row["ResultType"] != "50126":
+            continue
+        key = (row["IPAddress"], floor_15min(row["TimeGenerated"]))
+        accounts_by_ip_bin.setdefault(key, set()).add(row["UserPrincipalName"])
+
+    triggering_ips = {ip for (ip, _), accounts in accounts_by_ip_bin.items()
+                      if len(accounts) >= 10}
+    assert triggering_ips == {spray_ip}, f"R01 would trigger on {triggering_ips}"
