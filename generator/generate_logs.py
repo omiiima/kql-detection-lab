@@ -85,8 +85,10 @@ def generate(seed=42):
     """Build every sign-in, sorted by time. Writes nothing to disk."""
     rng = random.Random(seed)
     rows = normal_signins(rng)
+    rows += attack_password_spray()
     rows.sort(key = lambda r : r["TimeGenerated"])
-    return rows
+    ground_truth = {"R01": [{"IPAddress": "203.0.113.10"}]}
+    return {"signins": rows, "audits": [], "ground_truth": ground_truth}
 
 def write_csv(path, columns, rows):
     """Write rows to a CSV file, formatting datetimes and dynamic columns."""
@@ -103,10 +105,24 @@ def write_csv(path, columns, rows):
             writer.writerow(out)
 
 
+AMSTERDAM = {"countryOrRegion": "NL", "city": "Amsterdam",
+             "geoCoordinates": {"latitude": 52.37, "longitude": 4.90}}
+
+def attack_password_spray():
+    """R01: one IP, 12 accounts, one 50126 each, inside one 15-min bin."""
+    start = datetime(2026, 12, 3, 10, 2)
+    victims = [f"user{i:02d}@lumea.example" for i in range(1, 13)]
+    rows = []
+    for k, upn in enumerate(victims):
+        t = start + timedelta(seconds=35 * k)      # de 10 h 02 à 10 h 08
+        rows.append(signin(t, upn, "203.0.113.10", AMSTERDAM, "50126"))
+    return rows
+
+
 def main():
     rows = generate()
-    write_csv(DATA_DIR / "SigninLogs.csv", SIGNIN_COLUMNS, rows)
-    print(f"{len(rows)} sign-in events written to {DATA_DIR / 'SigninLogs.csv'}")
+    write_csv(DATA_DIR / "SigninLogs.csv", SIGNIN_COLUMNS, rows["signins"])
+    print(f"{len(rows['signins'])} sign-in events written to {DATA_DIR / 'SigninLogs.csv'}")
 
 
 if __name__ == "__main__":

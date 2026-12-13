@@ -1,6 +1,7 @@
 from datetime import timedelta
 from ipaddress import ip_address, ip_network
-from generator.generate_logs import APPS_CLIENTS, BROWSER, generate
+import random
+from generator.generate_logs import APPS_CLIENTS, BROWSER, generate, normal_signins
 
 DOC_NETWORKS = [ip_network("192.0.2.0/24"), ip_network("198.51.100.0/24"), ip_network("203.0.113.0/24")]
 
@@ -21,7 +22,7 @@ def test_different_seeds_give_different_data():
 
 def test_all_upns_use_fictitious_domain():
     """Test that all generated Upns use the fictitious domain @lumea.example."""
-    rows = generate(seed=42)
+    rows = generate(seed=42)["signins"]
     upns = [row["UserPrincipalName"] for row in rows]
     for upn in upns:
         assert upn.endswith("@lumea.example"), f"UPN {upn} is not in the expected format."
@@ -29,7 +30,7 @@ def test_all_upns_use_fictitious_domain():
 
 def test_all_ips_are_rfc5737():
     """Test that all generated IP addresses are in the RFC 5737 reserved ranges."""
-    rows = generate(seed=42)
+    rows = generate(seed=42)["signins"]
     IP_addresses = [row["IPAddress"] for row in rows]
     for ip in IP_addresses:
         condition = any(ip_address(ip) in network for network in DOC_NETWORKS)
@@ -38,7 +39,7 @@ def test_all_ips_are_rfc5737():
 
 def test_each_failure_is_followed_by_success():
     """ Test that each failed sign-in is followed by a successful sign-in within 1 minute for the same user and IP."""
-    rows = generate(seed=42)
+    rows = normal_signins(random.Random(42))
     successes = [row for row in rows if row["ResultType"] == "0"]
     failures =  [row for row in rows if row["ResultType"] == "50126"]
     for fail in failures:
@@ -52,7 +53,7 @@ def test_each_failure_is_followed_by_success():
 
 def test_valid_app_client():
     """Test that each generated sign-in has a valid app and client combination."""
-    rows = generate(seed=42)
+    rows = normal_signins(random.Random(42))
     for row in rows:
         app = row["AppDisplayName"]
         client = row["ClientAppUsed"]
@@ -62,7 +63,7 @@ def test_valid_app_client():
 
 def test_one_browser_user_agent_per_user():
     """Test that each user uses only one browser user agent throughout the generated logs."""
-    rows = generate(seed=42)
+    rows = normal_signins(random.Random(42))
     user_agents = {}
     for row in rows:
         upn = row["UserPrincipalName"]
