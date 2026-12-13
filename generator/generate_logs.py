@@ -37,6 +37,8 @@ ATTACKER_UA = "python-requests/2.32.3"
 ERR_50126 = ("Invalid username or password or Invalid on-premise "
              "username or password")
 
+ERR_500121 = "Authentication failed during strong authentication request."
+
 
 def user_ip(upn):
     return f"198.51.100.{USERS.index(upn) +10}"
@@ -93,10 +95,13 @@ def generate(seed=42):
     rows += attack_brute_force()
     rows += attack_impossible_travel()
     rows += trap_legit_travel()
+    rows += attack_mfa_fatigue()
+    rows += trap_single_mfa_denial()
     rows.sort(key = lambda r : r["TimeGenerated"])
     ground_truth = {"R01": [{"IPAddress": "203.0.113.10"}],
                     "R02": [{"UserPrincipalName": "it.admin@lumea.example", "IPAddress": "203.0.113.20"}],
-                    "R03": [{"UserPrincipalName": "user12@lumea.example"}]}
+                    "R03": [{"UserPrincipalName": "user12@lumea.example"}],
+                    "R04": [{"UserPrincipalName": "user25@lumea.example"}]}
     return {"signins": rows, "audits": [], "ground_truth": ground_truth}
 
 def write_csv(path, columns, rows):
@@ -145,7 +150,7 @@ def attack_brute_force():
 
 def attack_impossible_travel():
     """R03:  impossible travel attack"""
-    date_1 = datetime(2026, 12, 4, 14, 00)
+    date_1 = datetime(2026, 12, 4, 14, 0)
     date_2 = datetime(2026, 12, 4, 14, 40)
 
     user12 = "user12@lumea.example"
@@ -158,8 +163,8 @@ def attack_impossible_travel():
 
 def trap_legit_travel():
     """P03: Legit travel trap"""
-    date_1 = datetime(2026, 12, 5, 9, 00)
-    date_2 = datetime(2026, 12, 5, 12, 00)
+    date_1 = datetime(2026, 12, 5, 9, 0)
+    date_2 = datetime(2026, 12, 5, 12, 0)
 
     user18 = "user18@lumea.example"
     rows = []
@@ -167,6 +172,39 @@ def trap_legit_travel():
     rows.append(signin(date_2, user18, "192.0.2.18", LYON, "0"))
 
     return rows
+
+
+def attack_mfa_fatigue():
+    """R04: the attacker knows user25's password and spams MFA pushes.
+
+    9 MFA denials (500121) every 100 s from 22:00 to 22:13:20, then the
+    victim gives in: one success at 22:15, same IP. The attacker uses the
+    real sign-in page, so a normal browser user agent (the default).
+    """
+    start = datetime(2026, 12, 7, 22, 0)   # Monday evening
+    upn = "user25@lumea.example"
+    ip = "203.0.113.40"
+    rows = []
+    for k in range(9):
+        t = start + timedelta(seconds=100 * k)
+        rows.append(signin(t, upn, ip, AMSTERDAM, code="500121",
+                           result_description=ERR_500121))
+    rows.append(signin(start + timedelta(minutes=15), upn, ip, AMSTERDAM))
+    return rows
+
+
+def trap_single_mfa_denial():
+    """Trap R04: user30 denies one MFA prompt by mistake, then succeeds.
+
+    Office hours, usual IP, Paris: must NOT trigger R04 (1 < 8 denials).
+    """
+    t = datetime(2026, 12, 2, 10, 30)      # Wednesday morning
+    upn = "user30@lumea.example"
+    return [
+        signin(t, upn, user_ip(upn), PARIS, code="500121",
+               result_description=ERR_500121),
+        signin(t + timedelta(minutes=1), upn, user_ip(upn), PARIS),
+    ]
 
 
 

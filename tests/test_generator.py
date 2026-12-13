@@ -218,3 +218,49 @@ def test_r03_trap_legit_travel_is_present():
     assert legit_trips, "Trap missing: no Paris -> Lyon trip for user18"
     for _, _, speed in legit_trips:
         assert 0 < speed < MAX_SPEED_KMH, f"Paris -> Lyon at {speed:.0f} km/h"
+
+
+MFA_DENIAL_THRESHOLD = 8
+MFA_WINDOW = timedelta(minutes=20)
+
+
+def test_r04_mfa_fatigue_is_present():
+    """R04: >= 8 MFA denials (500121) within 20 min, then a success."""
+    data = generate(seed=42)
+    upn = data["ground_truth"]["R04"][0]["UserPrincipalName"]
+    user_rows = [r for r in data["signins"] if r["UserPrincipalName"] == upn]
+    denials = [r["TimeGenerated"] for r in user_rows if r["ResultType"] == "500121"]
+    successes = [r["TimeGenerated"] for r in user_rows if r["ResultType"] == "0"]
+
+    assert len(denials) >= MFA_DENIAL_THRESHOLD, f"Only {len(denials)} MFA denials for {upn}"
+    assert max(denials) - min(denials) <= MFA_WINDOW, "Denials span more than 20 min"
+    assert any(s > max(denials) for s in successes), "No success after the last denial"
+
+
+def test_only_r04_user_reaches_threshold():
+    """Only the R04 user has >= 8 MFA denials AND a success."""
+    data = generate(seed=42)
+    expected = data["ground_truth"]["R04"][0]["UserPrincipalName"]
+
+    denials_by_user = {}
+    users_with_success = set()
+    for row in data["signins"]:
+        upn = row["UserPrincipalName"]
+        if row["ResultType"] == "500121":
+            denials_by_user[upn] = denials_by_user.get(upn, 0) + 1
+        elif row["ResultType"] == "0":
+            users_with_success.add(upn)
+
+    triggering = {upn for upn, n in denials_by_user.items()
+                  if n >= MFA_DENIAL_THRESHOLD and upn in users_with_success}
+    assert triggering == {expected}, f"R04 would trigger on {triggering}"
+
+
+def test_r04_trap_single_mfa_denial_is_present():
+    """Trap: user30 denies MFA once (below threshold) - must NOT trigger R04."""
+    data = generate(seed=42)
+    denials = [r for r in data["signins"]
+               if r["UserPrincipalName"] == "user30@lumea.example"
+               and r["ResultType"] == "500121"]
+    assert denials, "Trap missing: no MFA denial for user30"
+    assert len(denials) < MFA_DENIAL_THRESHOLD, f"user30 has {len(denials)} denials"

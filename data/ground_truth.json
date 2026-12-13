@@ -14,5 +14,10 @@
     {
       "UserPrincipalName": "user12@lumea.example"
     }
+  ],
+  "R04": [
+    {
+      "UserPrincipalName": "user25@lumea.example"
+    }
   ]
 }
