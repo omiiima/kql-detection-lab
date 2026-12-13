@@ -19,5 +19,11 @@
     {
       "UserPrincipalName": "user25@lumea.example"
     }
+  ],
+  "R05": [
+    {
+      "InitiatedBy": "it.admin@lumea.example",
+      "RoleName": "Global Administrator"
+    }
   ]
 }

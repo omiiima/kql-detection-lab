@@ -264,3 +264,63 @@ def test_r04_trap_single_mfa_denial_is_present():
                and r["ResultType"] == "500121"]
     assert denials, "Trap missing: no MFA denial for user30"
     assert len(denials) < MFA_DENIAL_THRESHOLD, f"user30 has {len(denials)} denials"
+
+
+# R05: the rule's list of privileged roles (mirror of the KQL rule).
+# Helpdesk Administrator is deliberately NOT in it.
+PRIVILEGED_ROLES = {"Global Administrator", "Privileged Role Administrator",
+                    "Security Administrator", "Privileged Authentication Administrator"}
+
+
+def role_additions(audits):
+    """Yield (initiator, role, target) for each 'Add member to role' event.
+
+    Python mirror of the R05 rule: filter on OperationName, expand
+    TargetResources then modifiedProperties (KQL mv-expand), keep the
+    Role.DisplayName property and strip the escaped quotes from newValue.
+    """
+    for event in audits:
+        if event["OperationName"] != "Add member to role":
+            continue
+        initiator = event["InitiatedBy"]["user"]["userPrincipalName"]
+        for target in event["TargetResources"]:
+            for prop in target["modifiedProperties"]:
+                if prop["displayName"] == "Role.DisplayName":
+                    role = prop["newValue"].strip('"')
+                    yield initiator, role, target["userPrincipalName"]
+
+
+def test_r05_privileged_role_is_present():
+    """R05: the compromised admin adds someone to Global Administrator."""
+    data = generate(seed=42)
+    truth = data["ground_truth"]["R05"][0]
+    additions = {(init, role) for init, role, _ in role_additions(data["audits"])}
+    assert (truth["InitiatedBy"], truth["RoleName"]) in additions, (
+        f"No {truth['RoleName']} addition by {truth['InitiatedBy']}")
+
+
+def test_only_r05_privileged_role_additions():
+    """Only the ground-truth addition targets a privileged role."""
+    data = generate(seed=42)
+    expected = {(t["InitiatedBy"], t["RoleName"]) for t in data["ground_truth"]["R05"]}
+    triggering = {(init, role) for init, role, _ in role_additions(data["audits"])
+                  if role in PRIVILEGED_ROLES}
+    assert triggering == expected, f"R05 would trigger on {triggering}"
+
+
+def test_r05_trap_helpdesk_is_present():
+    """Trap: a legit Helpdesk Administrator addition exists and is NOT privileged."""
+    data = generate(seed=42)
+    roles = {role for _, role, _ in role_additions(data["audits"])}
+    assert "Helpdesk Administrator" in roles, "Trap missing: no Helpdesk addition"
+    assert "Helpdesk Administrator" not in PRIVILEGED_ROLES
+
+
+def test_audits_use_fictitious_data():
+    """AuditLogs too: every UPN is @lumea.example and every IP is RFC 5737."""
+    for event in generate(seed=42)["audits"]:
+        initiator = event["InitiatedBy"]["user"]
+        assert initiator["userPrincipalName"].endswith("@lumea.example")
+        assert any(ip_address(initiator["ipAddress"]) in net for net in DOC_NETWORKS)
+        for target in event["TargetResources"]:
+            assert target["userPrincipalName"].endswith("@lumea.example")

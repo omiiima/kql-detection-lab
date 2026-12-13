@@ -39,6 +39,10 @@ ERR_50126 = ("Invalid username or password or Invalid on-premise "
 
 ERR_500121 = "Authentication failed during strong authentication request."
 
+AUDIT_COLUMNS = ["TimeGenerated", "OperationName", "Category", "Result",
+                 "InitiatedBy", "TargetResources"]
+IT_ADMIN = "it.admin@lumea.example"
+
 
 def user_ip(upn):
     return f"198.51.100.{USERS.index(upn) +10}"
@@ -98,11 +102,20 @@ def generate(seed=42):
     rows += attack_mfa_fatigue()
     rows += trap_single_mfa_denial()
     rows.sort(key = lambda r : r["TimeGenerated"])
+
+    # Audits are drawn AFTER the sign-ins, so adding them does not change
+    # the random sequence used for the sign-ins.
+    audits = normal_audits(rng)
+    audits += attack_privileged_role()
+    audits += trap_helpdesk_role()
+    audits.sort(key=lambda r: r["TimeGenerated"])
+
     ground_truth = {"R01": [{"IPAddress": "203.0.113.10"}],
                     "R02": [{"UserPrincipalName": "it.admin@lumea.example", "IPAddress": "203.0.113.20"}],
                     "R03": [{"UserPrincipalName": "user12@lumea.example"}],
-                    "R04": [{"UserPrincipalName": "user25@lumea.example"}]}
-    return {"signins": rows, "audits": [], "ground_truth": ground_truth}
+                    "R04": [{"UserPrincipalName": "user25@lumea.example"}],
+                    "R05": [{"InitiatedBy": IT_ADMIN, "RoleName": "Global Administrator"}]}
+    return {"signins": rows, "audits": audits, "ground_truth": ground_truth}
 
 def write_csv(path, columns, rows):
     """Write rows to a CSV file, formatting datetimes and dynamic columns."""
@@ -208,13 +221,82 @@ def trap_single_mfa_denial():
 
 
 
+def audit_event(t, operation, category, initiator, initiator_ip,
+                target_upn, role=None):
+    """Return one AuditLogs event as a dict (simplified Entra ID shape).
+
+    InitiatedBy and TargetResources are nested dict/list: write_csv turns
+    them into JSON, which Kusto reads as dynamic columns.
+    """
+    target = {"type": "User", "userPrincipalName": target_upn,
+              "modifiedProperties": []}
+    if role is not None:
+        # In real logs the role name is a JSON string inside a string,
+        # hence the escaped quotes (to be checked against real samples).
+        target["modifiedProperties"].append(
+            {"displayName": "Role.DisplayName",
+             "oldValue": None,
+             "newValue": json.dumps(role)})
+    return {
+        "TimeGenerated": t,
+        "OperationName": operation,
+        "Category": category,
+        "Result": "success",
+        "InitiatedBy": {"user": {"userPrincipalName": initiator,
+                                 "ipAddress": initiator_ip}},
+        "TargetResources": [target],
+    }
+
+
+def normal_audits(rng):
+    """Admin noise: it.admin updates 1-2 user accounts per weekday, office hours."""
+    rows = []
+    for day in range(DAYS):
+        d = START + timedelta(days=day)
+        if d.weekday() >= 5:
+            continue
+        for _ in range(rng.randint(1, 2)):
+            t = d + timedelta(seconds=rng.randint(9 * 3600, 18 * 3600))
+            target = rng.choice(USERS[:-1])      # any employee except it.admin
+            rows.append(audit_event(t, "Update user", "UserManagement",
+                                    IT_ADMIN, user_ip(IT_ADMIN), target))
+    return rows
+
+
+def attack_privileged_role():
+    """R05: with it.admin's stolen session (R02), the attacker creates a
+    backdoor account and makes it Global Administrator, at night, from the
+    R02 attacker IP. Persistence: T1136 then T1098.003.
+    """
+    ip = "203.0.113.20"                        # same IP as the R02 brute force
+    backdoor = "svc.backup@lumea.example"
+    return [
+        audit_event(datetime(2026, 12, 9, 2, 5), "Add user", "UserManagement",
+                    IT_ADMIN, ip, backdoor),
+        audit_event(datetime(2026, 12, 9, 2, 13), "Add member to role",
+                    "RoleManagement", IT_ADMIN, ip, backdoor,
+                    role="Global Administrator"),
+    ]
+
+
+def trap_helpdesk_role():
+    """Trap R05: same admin, legit role (Helpdesk Administrator), office hours,
+    usual IP. Must NOT trigger R05: the role is not in the privileged list.
+    """
+    return [audit_event(datetime(2026, 12, 1, 11, 0), "Add member to role",
+                        "RoleManagement", IT_ADMIN, user_ip(IT_ADMIN),
+                        "user05@lumea.example", role="Helpdesk Administrator")]
+
+
 def main():
     data = generate()
     write_csv(DATA_DIR / "SigninLogs.csv", SIGNIN_COLUMNS, data["signins"])
+    write_csv(DATA_DIR / "AuditLogs.csv", AUDIT_COLUMNS, data["audits"])
     with open(DATA_DIR / "ground_truth.json", "w", encoding="utf-8") as f:
         json.dump(data["ground_truth"], f, indent=2)
 
     print(f"{len(data['signins'])} sign-in events written to {DATA_DIR / 'SigninLogs.csv'}")
+    print(f"{len(data['audits'])} audit events written to {DATA_DIR / 'AuditLogs.csv'}")
 
 
 if __name__ == "__main__":
