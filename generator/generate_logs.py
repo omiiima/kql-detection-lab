@@ -101,6 +101,7 @@ def generate(seed=42):
     rows += trap_legit_travel()
     rows += attack_mfa_fatigue()
     rows += trap_single_mfa_denial()
+    rows += trap_clumsy_user()
     rows.sort(key = lambda r : r["TimeGenerated"])
 
     # Audits are drawn AFTER the sign-ins, so adding them does not change
@@ -219,6 +220,25 @@ def trap_single_mfa_denial():
         signin(t + timedelta(minutes=1), upn, user_ip(upn), PARIS),
     ]
 
+
+
+def trap_clumsy_user():
+    """Trap R01/R02: user03 mistypes the password 3 times, succeeds on the 4th try.
+
+    Same shape as R02 (failures then success) but only 3 failures, one
+    account, usual IP, usual browser (Edge, as in user03's normal traffic):
+    must trigger neither R01 (1 account < 10) nor R02 (3 failures < 10).
+    """
+    upn = "user03@lumea.example"
+    ip = user_ip(upn)
+    ua = BROWSER_UAS[1]                       # user03's own browser (Edge)
+    start = datetime(2026, 12, 10, 9, 0)      # Thursday morning
+    rows = [signin(start + timedelta(seconds=25 * k), upn, ip, PARIS,
+                   code="50126", result_description=ERR_50126, user_agent=ua)
+            for k in range(3)]                # 09:00:00, 09:00:25, 09:00:50
+    rows.append(signin(start + timedelta(seconds=80), upn, ip, PARIS,
+                       user_agent=ua))        # success at 09:01:20
+    return rows
 
 
 def audit_event(t, operation, category, initiator, initiator_ip,

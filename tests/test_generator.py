@@ -2,7 +2,7 @@ from datetime import timedelta
 from ipaddress import ip_address, ip_network
 from math import asin, cos, radians, sin, sqrt
 import random
-from generator.generate_logs import APPS_CLIENTS, BROWSER, generate, normal_signins
+from generator.generate_logs import APPS_CLIENTS, BROWSER, generate, normal_signins, user_ip
 
 DOC_NETWORKS = [ip_network("192.0.2.0/24"), ip_network("198.51.100.0/24"), ip_network("203.0.113.0/24")]
 
@@ -324,3 +324,21 @@ def test_audits_use_fictitious_data():
         assert any(ip_address(initiator["ipAddress"]) in net for net in DOC_NETWORKS)
         for target in event["TargetResources"]:
             assert target["userPrincipalName"].endswith("@lumea.example")
+
+
+def test_r01_r02_trap_clumsy_user_is_present():
+    """Trap: user03 fails a few times (< 10) from his own IP, then succeeds.
+
+    Same shape as R02 but below threshold: must trigger neither R01 nor R02
+    (proven by the two test_only_*_r01/r02 tests).
+    """
+    data = generate(seed=42)
+    upn = "user03@lumea.example"
+    ip = user_ip(upn)
+    own_ip_rows = [r for r in data["signins"]
+                   if r["UserPrincipalName"] == upn and r["IPAddress"] == ip]
+    failures = [r["TimeGenerated"] for r in own_ip_rows if r["ResultType"] == "50126"]
+    successes = [r["TimeGenerated"] for r in own_ip_rows if r["ResultType"] == "0"]
+
+    assert 0 < len(failures) < 10, f"user03 has {len(failures)} failures from {ip}"
+    assert any(s > max(failures) for s in successes), "No success after the failures"
