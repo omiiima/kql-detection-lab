@@ -1,0 +1,37 @@
+id: 058b45fc-75a1-4a44-a081-a1ef222bb6e6
+name: Member added to a privileged directory role
+description: |
+  A member was added to a privileged Entra ID role (Global Administrator,
+  Privileged Role Administrator or Security Administrator). Any assignment to these
+  roles should be reviewed, especially outside business hours.
+  Known false positives: legitimate admin changes; reduce noise by checking change
+  tickets or using PIM for time-bound, approved elevation.
+severity: High
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [AuditLogs]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [Persistence, PrivilegeEscalation]
+relevantTechniques: [T1098.003]
+query: |
+      let PrivilegedRoles = dynamic(["Global Administrator", "Privileged Role Administrator", "Security Administrator"]);
+      AuditLogs
+      | where OperationName == "Add member to role"
+      | mv-expand Target = TargetResources
+      | mv-expand Prop = Target.modifiedProperties
+      | where tostring(Prop.displayName) == "Role.DisplayName"
+      | extend newValue = trim(@'"', tostring(Prop.newValue))
+      | where newValue in (PrivilegedRoles)
+      | project InitiatedBy = tostring(InitiatedBy.user.userPrincipalName), RoleName = newValue
+
+
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: InitiatedBy
+version: 1.0.0
+kind: Scheduled

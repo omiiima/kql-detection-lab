@@ -1,0 +1,41 @@
+id: 75399408-3e80-4e53-bad5-e8491ce7cd56
+name: Brute force followed by a successful sign-in
+description: |
+  At least 10 failed sign-ins (50126) on one account from one IP, followed within
+  30 minutes by a successful sign-in from the same IP: the password was likely guessed.
+  Known false positives: a user who forgot a recently changed password on a shared device.
+  
+severity: High
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [SigninLogs]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [CredentialAccess, InitialAccess]
+relevantTechniques: [T1110.001, T1078]
+query: |
+  let Fails = SigninLogs
+  | where ResultType == "50126"
+  | summarize Echecs = count(), MaxTime = max(TimeGenerated) by UserPrincipalName, IPAddress
+  |where Echecs >= 10;
+  let Successes = SigninLogs
+  | where ResultType == "0"
+  | project UserPrincipalName, IPAddress, TimeOfSuccess = TimeGenerated;
+  Fails
+  | join kind=inner Successes on UserPrincipalName, IPAddress
+  | where TimeOfSuccess between (MaxTime .. MaxTime + 30m )
+  | project UserPrincipalName, IPAddress
+
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: UserPrincipalName
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IPAddress
+version: 1.0.0
+kind: Scheduled

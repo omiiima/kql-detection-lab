@@ -1,0 +1,39 @@
+id: 0e940a2b-9019-4c51-baf3-eda5900e099c
+name: Impossible travel between two successful sign-ins
+description: |
+  Two consecutive successful sign-ins by the same account from locations too far apart
+  for the elapsed time (speed above 900 km/h, faster than a commercial flight).
+  Known false positives: VPN or proxy exit nodes, mobile IPs geolocated far from the user.
+severity: Medium
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [SigninLogs]
+queryFrequency: 1h
+queryPeriod: 1d
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [InitialAccess]
+relevantTechniques: [T1078]
+query: |
+  SigninLogs
+  | where ResultType == "0"
+  | project UserPrincipalName, IPAddress, TimeGenerated,
+            latitude = toreal(LocationDetails.geoCoordinates.latitude),
+            longitude = toreal(LocationDetails.geoCoordinates.longitude),
+            city = tostring(LocationDetails.city)
+  | sort by UserPrincipalName asc, TimeGenerated asc
+  | extend PrevTime = prev(TimeGenerated), LongPrev = prev(longitude),
+           LatPrev = prev(latitude), UserPrev = prev(UserPrincipalName)
+  | where UserPrincipalName == UserPrev
+  | extend DistanceKm = geo_distance_2points(longitude, latitude, LongPrev, LatPrev) / 1000
+  | extend Hours = (TimeGenerated - PrevTime) / 1h
+  | extend SpeedKmh = DistanceKm / max_of(Hours, 0.01)
+  | where SpeedKmh > 900
+  | distinct UserPrincipalName
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: UserPrincipalName
+version: 1.0.0
+kind: Scheduled

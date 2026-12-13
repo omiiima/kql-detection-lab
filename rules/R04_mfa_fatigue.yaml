@@ -1,0 +1,41 @@
+id: 585e1340-1f28-4025-894a-82d3128709ab
+name: MFA fatigue followed by a successful sign-in
+description: |
+  At least 8 denied MFA requests (500121) on one account from one IP, followed within
+  30 minutes by a successful sign-in from the same IP: the user likely approved a push
+  out of fatigue.
+  Known false positives: a misconfigured app repeatedly prompting for MFA, or a user
+  denying several prompts by mistake.
+severity: High
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes: [SigninLogs]
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics: [CredentialAccess]
+relevantTechniques: [T1621]
+query: |
+    let MFA_Fails = SigninLogs
+    | where ResultType == "500121"
+    | summarize MFA_Request = count(), LastFail = max(TimeGenerated) by UserPrincipalName, IPAddress
+    | where MFA_Request >= 8;
+    let MFA_Successes = SigninLogs | where ResultType == "0" | project UserPrincipalName, IPAddress, TimeOfSuccess = TimeGenerated;
+    MFA_Fails 
+    | join kind=inner MFA_Successes on UserPrincipalName, IPAddress
+    | where TimeOfSuccess between (LastFail .. LastFail + 30m )
+    | project UserPrincipalName, IPAddress
+
+
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: UserPrincipalName
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: IPAddress
+version: 1.0.0
+kind: Scheduled
