@@ -114,3 +114,39 @@ def test_only_spray_ip_reaches_r01_threshold():
     triggering_ips = {ip for (ip, _), accounts in accounts_by_ip_bin.items()
                       if len(accounts) >= 10}
     assert triggering_ips == {spray_ip}, f"R01 would trigger on {triggering_ips}"
+
+def test_r02_brute_force_is_present():
+    """R02: >= 10 failures on one account from one IP, then a success, within 1 h."""
+    data = generate(seed=42)
+    truth = data["ground_truth"]["R02"][0]
+    upn, ip = truth["UserPrincipalName"], truth["IPAddress"]
+
+    pair_rows = [r for r in data["signins"]
+                 if r["UserPrincipalName"] == upn and r["IPAddress"] == ip]
+    failures = [r["TimeGenerated"] for r in pair_rows if r["ResultType"] == "50126"]
+    successes = [r["TimeGenerated"] for r in pair_rows if r["ResultType"] == "0"]
+
+    assert len(failures) >= 10, f"Only {len(failures)} failures for {upn} from {ip}"
+    assert any(s > max(failures) for s in successes), "No success after the last failure"
+    assert max(successes) - min(failures) <= timedelta(hours=1), "Attack spans more than 1 h"
+
+def test_only_brute_force_reaches_r02_threshold():
+    """Only the R02 (account, IP) pair has >= 10 failures AND a success."""
+    data = generate(seed=42)
+    truth = data["ground_truth"]["R02"][0]
+    expected = (truth["UserPrincipalName"], truth["IPAddress"])
+
+    failures_by_pair = {}
+    success_pairs = set()
+    for row in data["signins"]:
+        pair = (row["UserPrincipalName"], row["IPAddress"])
+        if row["ResultType"] == "50126":
+            failures_by_pair[pair] = failures_by_pair.get(pair, 0) + 1
+        elif row["ResultType"] == "0":
+            success_pairs.add(pair)
+
+    triggering = {pair for pair, n in failures_by_pair.items()
+                  if n >= 10 and pair in success_pairs}
+    assert triggering == {expected}, f"R02 would trigger on {triggering}"
+
+    

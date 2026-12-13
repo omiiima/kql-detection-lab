@@ -3,5 +3,11 @@
     {
       "IPAddress": "203.0.113.10"
     }
+  ],
+  "R02": [
+    {
+      "UserPrincipalName": "it.admin@lumea.example",
+      "IPAddress": "203.0.113.20"
+    }
   ]
 }

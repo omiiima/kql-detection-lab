@@ -8,7 +8,7 @@ DATA_DIR = ROOT / "data"
 
 START = datetime(2026, 11, 30)
 DAYS = 14
-USERS = [f"user{i:02d}@lumea.example" for i in range(1, 41)]
+USERS = [f"user{i:02d}@lumea.example" for i in range(1, 41)] + ["it.admin@lumea.example"]
 PARIS = {"countryOrRegion": "FR", "city": "Paris",
          "geoCoordinates": {"latitude": 48.85, "longitude": 2.35}}
 
@@ -32,6 +32,7 @@ BROWSER_UAS = [
 ]
 
 DESKTOP_UA = "Microsoft Office/16.0"
+ATTACKER_UA = "python-requests/2.32.3"
 
 ERR_50126 = ("Invalid username or password or Invalid on-premise "
              "username or password")
@@ -86,8 +87,9 @@ def generate(seed=42):
     rng = random.Random(seed)
     rows = normal_signins(rng)
     rows += attack_password_spray()
+    rows += brute_force_attack()
     rows.sort(key = lambda r : r["TimeGenerated"])
-    ground_truth = {"R01": [{"IPAddress": "203.0.113.10"}]}
+    ground_truth = {"R01": [{"IPAddress": "203.0.113.10"}], "R02": [{"UserPrincipalName": "it.admin@lumea.example", "IPAddress": "203.0.113.20"}]}
     return {"signins": rows, "audits": [], "ground_truth": ground_truth}
 
 def write_csv(path, columns, rows):
@@ -117,6 +119,20 @@ def attack_password_spray():
         t = start + timedelta(seconds=35 * k)      # de 10 h 02 à 10 h 08
         rows.append(signin(t, upn, "203.0.113.10", AMSTERDAM, "50126"))
     return rows
+
+def brute_force_attack():
+    """R02: 15 failed signins on it.admin each 40seconds, followed by a success."""
+    start = datetime(2026, 12, 8, 21, 10)
+    admin_upn = "it.admin@lumea.example"
+    rows = []
+    for i in range(15):
+        t = start + timedelta(seconds=40 * i) # each 40 seconds from 21h 10 to 21h 19
+        rows.append(signin(t, admin_upn, "203.0.113.20", AMSTERDAM, "50126", user_agent=ATTACKER_UA, result_description=ERR_50126))
+
+    rows.append(signin(start + timedelta(minutes=11), admin_upn, "203.0.113.20", AMSTERDAM, "0", user_agent=ATTACKER_UA ))
+    
+    return rows
+
 
 
 def main():
